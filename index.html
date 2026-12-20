@@ -1,0 +1,56 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SectionShift · Timetable repair</title>
+<style>
+*{box-sizing:border-box}body{background:#f5f5ee;color:#142f30;margin:0;font:16px/1.5 system-ui}main{max-width:1120px;margin:auto;padding:22px}header,.line,section{display:flex;align-items:center;justify-content:space-between;gap:12px}header{border-bottom:1px solid #cad6ce;padding-bottom:16px}header b{font-size:21px;letter-spacing:-1px}header b:before{content:"⇄";background:#c2f179;border-radius:10px;padding:3px 9px;margin-right:9px}small{color:#506663}h1{font-size:clamp(30px,5vw,52px);letter-spacing:-.05em;line-height:1.08;margin:36px 0 8px}p{margin:8px 0 20px}article{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:24px}aside{background:white;border:1px solid #d4ded5;padding:22px;border-radius:18px;min-width:0}h2{font-size:19px;margin:0 0 10px}button,select{font:inherit;border-radius:9px;padding:8px 12px;border:1px solid #bacbc5;background:white;color:inherit;cursor:pointer}button:hover{background:#ddf9bc;color:#183432}label{display:block;margin:6px 0}input{accent-color:#147963;width:16px;height:16px;vertical-align:middle}details{margin:14px 0}summary{cursor:pointer;color:#076b59;font-weight:600}textarea{width:100%;font:14px/1.6 monospace;padding:8px;min-height:190px}section{border-bottom:1px solid #d8e2dc;padding:12px 0;flex-wrap:wrap}section span{font-size:13px;background:#e9f2ef;padding:3px 8px;border-radius:8px}.change{background:#ccf497}.hero{border-radius:13px;background:#113c3a;color:white;padding:18px;margin:12px 0}.hero strong{font-size:29px;color:#ccf497;display:block}#export{margin-top:20px;background:#12423e;color:white;width:100%}#error{color:#993015}section div{min-width:0;overflow-wrap:anywhere}footer{margin-top:22px} @media(max-width:760px){article{grid-template-columns:1fr}main{padding:14px}aside{padding:15px}.line{flex-wrap:wrap}}
+</style>
+<main><header><b>SectionShift</b><small>Offline planner</small></header>
+<h1>One section filled up?</h1><p>Keep every course. Change as few sections as possible.</p>
+<article><aside><div class="line"><h2>1 &nbsp; Your sections</h2><button id="reset">Reset demo</button></div>
+<details><summary>Edit course list</summary><p>One section per line. First row per course is your current choice. Use 24-hour times. Separate meetings with commas.</p>
+<textarea aria-label="Course list" id="data" spellcheck="false"></textarea><button id="apply">Apply &amp; clear closures</button></details>
+<div id="error" role="alert"></div>
+<small>Tick the sections that are full. The demo starts with Algorithms A full.</small><div id="choices"></div>
+<label>Travel time between classes <select id="gap"><option value="0">0 min</option><option value="10">10 min</option><option value="20">20 min</option><option value="30">30 min</option></select></label></aside>
+<aside><h2>2 &nbsp; Best available plan</h2><div id="out" aria-live="polite"></div><button id="export">Download plan (.txt)</button></aside></article>
+<footer><small>Runs in this tab. No registration or live seat data. Download your plan before closing.</small></footer></main>
+<script src="solver.js"></script><script>
+const el=id=>document.getElementById(id);
+const demo=`Algorithms | A | Mon 09:00-10:00, Wed 09:00-10:00
+Algorithms | B | Tue 10:00-11:00
+Databases | A | Tue 10:00-11:00
+Databases | B | Thu 11:00-12:00
+Databases | C | Fri 13:00-14:00
+Networks | A | Thu 11:00-12:00
+Networks | B | Fri 09:00-10:00
+Writing | A | Mon 12:00-13:00`;
+let groups=[], closed=new Set(), result;
+function add(parent,tag,text,cls=''){const x=document.createElement(tag);x.textContent=text;x.className=cls;parent.append(x);return x}
+function render(){
+ const out=el('out');out.replaceChildren();
+ result=solve(groups,closed,+el('gap').value);
+ el('export').hidden=!result.best;
+ if(!result.best){add(out,'p',result.blocked.length?'No open sections for '+result.blocked.join(', ')+'.':'No plan fits every course. Check closures, add alternatives or reduce travel time.');return}
+ const card=add(out,'div','','hero');
+ add(card,'strong',result.cost+' section change'+(result.cost===1?'':'s'));
+ add(card,'div',groups.length+' courses kept · '+result.count+' feasible plan'+(result.count===1?'':'s'));
+ for(const c of result.best){
+ const row=add(out,'section',''), left=add(row,'div','');
+ add(left,'b',c.course+' · '+c.section);add(left,'br','');add(left,'small',c.slots);
+ const original=groups.find(g=>g[0].course===c.course)[0];
+ add(row,'span',c.changed?original.section+' → '+c.section:'Keep',c.changed?'change':'')}
+}
+function loadDemo(isDemo){
+ el('choices').replaceChildren();el('out').replaceChildren();el('error').textContent='';el('export').hidden=true;
+ groups=[];closed.clear();
+ if(isDemo){el('data').value=demo;el('gap').value=0;closed.add(0)}
+ try{groups=parse(el('data').value)}catch(e){el('error').textContent=e.message;return}
+ for(const g of groups){const row=add(el('choices'),'section','');add(row,'b',g[0].course);const box=add(row,'div','');
+ for(const c of g){const l=add(box,'label','');const check=add(l,'input','');check.type='checkbox';check.checked=closed.has(c.id);
+ check.onchange=()=>{check.checked?closed.add(c.id):closed.delete(c.id);render()};
+ l.append(' '+c.section+' · '+c.slots)}}
+ render()
+}
+el('apply').onclick=()=>loadDemo(false);el('reset').onclick=()=>loadDemo(true);el('gap').onchange=()=>{if(groups.length)render()};
+el('export').onclick=()=>{const a=document.createElement('a');a.download='plan.txt';a.href=URL.createObjectURL(new Blob([result.best.map(x=>[x.course,x.section,x.slots].join(' | ')).join('\n')],{type:'text/plain'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)};
+loadDemo(true)
+</script></html>
